@@ -1,0 +1,15 @@
+# Question
+# ↓
+# Thought
+# ↓
+# Action(Search)
+# ↓
+# Observation
+# ↓
+# Thought
+# ↓
+# Action(Lookup)
+# ↓
+# Observation
+# ↓
+# Answer
