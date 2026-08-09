@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, Union, List
 
@@ -15,7 +16,14 @@ except ImportError:  # pragma: no cover - optional dependency
     def load_dotenv() -> bool:
         return False
 
-from .memory import ChatMemory
+try:
+    from .memory import ChatMemory
+except ImportError:
+    try:
+        from src.api.memory import ChatMemory
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from memory import ChatMemory
 
 
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
@@ -23,58 +31,28 @@ DEFAULT_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_TEMPERATURE = 0.7
 DEFAULT_TIMEOUT_SECONDS = 30
 
-# Approximate context character limit. This is a safety threshold used to
-# decide when to ensure a system prompt is present. Adjust for your model.
-DEFAULT_CONTEXT_CHAR_LIMIT = 15000
+SYSTEM_PROMPT_FILE = Path(__file__).resolve().parents[2] / "SYSTEMPROMPT.md"
 
 memory = ChatMemory()
 
 
-def _ensure_system_prompt(messages: List[Dict[str, str]],
-                          memory: ChatMemory,
-                          context_char_limit: int = DEFAULT_CONTEXT_CHAR_LIMIT) -> List[Dict[str, str]]:
-    """Ensure a system prompt is included when appropriate.
-
-    Behavior:
-    - If messages already contains a role='system' entry, returns messages unchanged.
-    - If this is the first conversation (memory has no history), injects system prompt
-      from memory if present, otherwise sets a reasonable default and injects it.
-    - If the estimated context size (characters) exceeds the provided limit, also
-      injects or refreshes the system prompt to keep the model instruction in-context.
-
-    Note: This uses character-length as a lightweight proxy for token count.
-    """
-    # If there's already a system message, do nothing
-    for m in messages:
-        if m.get("role") == "system":
-            return messages
-
-    # Estimate context size by characters
-    total_chars = sum(len(str(m.get("content", ""))) for m in messages)
-
-    first_conversation = len(memory.messages) == 0
-    should_inject = first_conversation or total_chars >= context_char_limit
-
-    if not should_inject:
-        return messages
-
-    sys_prompt = memory.get_system_prompt() if hasattr(memory, "get_system_prompt") else None
-
-    if not sys_prompt:
-        # Provide a sensible default system prompt and persist it in memory for future calls
-        default_prompt = (
-            "You are a helpful, concise, and precise assistant. Follow the user's instructions, "
-            "ask clarifying questions only if necessary, and keep responses focused and structured."
+def _load_system_prompt() -> str:
+    """Load the system prompt from SYSTEMPROMPT.md in the repository root."""
+    if not SYSTEM_PROMPT_FILE.exists():
+        raise FileNotFoundError(
+            f"Missing system prompt file: {SYSTEM_PROMPT_FILE}. Create SYSTEMPROMPT.md at the repository root."
         )
-        try:
-            memory.set_system_prompt(default_prompt)
-            sys_prompt = default_prompt
-        except Exception:
-            # If memory does not support setting, fall back to injecting default locally
-            sys_prompt = default_prompt
 
-    # Prepend system prompt so model sees it before history
-    return [{"role": "system", "content": sys_prompt}] + messages
+    prompt = SYSTEM_PROMPT_FILE.read_text(encoding="utf-8").strip()
+    if not prompt:
+        raise ValueError(f"{SYSTEM_PROMPT_FILE.name} must contain a non-empty system prompt.")
+
+    return prompt
+
+
+def _ensure_system_prompt(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Inject the system prompt from SYSTEMPROMPT.md before every request."""
+    return [{"role": "system", "content": _load_system_prompt()}] + messages
 
 
 def _load_environment_file() -> None:
@@ -160,9 +138,7 @@ def call_groq(
     token = _get_api_key()
 
     messages = memory.build_messages(user_content)
-
-    # Inject system prompt when needed (first conversation or approaching context limit)
-    messages = _ensure_system_prompt(messages, memory)
+    messages = _ensure_system_prompt(messages)
 
     headers = {
     "Authorization": f"Bearer {token}",
@@ -208,10 +184,3 @@ def call_groq(
         "content": assistant_content.strip(),
     }
 
-
-if __name__ == "__main__":
-    try:
-        response = call_groq({"content": "What is the weather like today?"})
-        print(json.dumps(response, indent=2))
-    except Exception as exc:
-        print(f"Error: {exc}")

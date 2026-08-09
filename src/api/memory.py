@@ -44,13 +44,10 @@ class ChatMemory:
     def build_messages(self, new_user_content: Optional[str] = None) -> List[Dict[str, str]]:
         """Build the list of messages to send to the LLM.
 
-        Order will be: system prompt (if present), historical messages, and
-        optionally the new user content appended at the end.
+        Order will be: historical messages followed by the new user content.
+        The system prompt is injected separately by the request layer.
         """
         messages: List[Dict[str, str]] = []
-        if self.system_prompt:
-            messages.append({"role": "system", "content": self.system_prompt})
-
         # Use a shallow copy of conversation history
         history = list(self.messages)
         if history:
