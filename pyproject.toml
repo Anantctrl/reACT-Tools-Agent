@@ -1,0 +1,19 @@
+[project]
+name = "react-with-tools"
+version = "0.1.0"
+description = "A minimal ReAct agent with tools, actions, and resilience."
+requires-python = ">=3.11"
+dependencies = [
+    "dotenv==0.9.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+testpaths = ["src/tests"]
